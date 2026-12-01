@@ -45,11 +45,8 @@ namespace Alloy.Api.Infrastructure.Extensions
                 };
                 clonedView = await playerApiClient.CloneViewAsync((Guid)eventTemplateEntity.ViewId, body, ct);
 
-                var roles = await playerApiClient.GetTeamRolesAsync(ct);
-                var teams = await playerApiClient.GetViewTeamsAsync(clonedView.Id, ct);
-
                 // add user to default team or first non-admin team
-                var defaultTeamId = GetDefaultTeamId(clonedView, teams, roles);
+                var defaultTeamId = await GetDefaultTeamId(playerApiClient, clonedView, ct);
 
                 await EnsurePlayerUserAsync(playerApiClient, eventEntity.UserId, eventEntity.Username, ct);
                 await playerApiClient.AddUserToTeamAsync(defaultTeamId, eventEntity.UserId, ct);
@@ -157,14 +154,15 @@ namespace Alloy.Api.Infrastructure.Extensions
         private static async Task<Guid> GetDefaultTeamId(PlayerApiClient playerApiClient, Guid viewId, CancellationToken ct)
         {
             var view = await playerApiClient.GetViewAsync(viewId, ct);
-            var roles = await playerApiClient.GetTeamRolesAsync(ct);
-            var teams = await playerApiClient.GetViewTeamsAsync(view.Id, ct);
-            return GetDefaultTeamId(view, teams, roles);
+            return await GetDefaultTeamId(playerApiClient, view, ct);
         }
 
-        private static Guid GetDefaultTeamId(View view, ICollection<Team> teams, ICollection<TeamRole> roles)
+        private static async Task<Guid> GetDefaultTeamId(PlayerApiClient playerApiClient, View view, CancellationToken ct)
         {
             // add user to default team or first non-admin team
+            var roles = await playerApiClient.GetTeamRolesAsync(ct);
+            var teams = await playerApiClient.GetViewTeamsAsync(view.Id, ct);
+
             Guid? defaultTeamId = null;
 
             if (view.DefaultTeamId.HasValue)
