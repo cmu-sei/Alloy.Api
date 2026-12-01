@@ -113,7 +113,9 @@ public class PlayerApiExtensionsTests
 
         var result = await Create(player, serviceUserIds: [_serviceUserId]);
 
+        // the create error (a 500, which is worth retrying) is reported, not the lookup's 404
         Assert.False(result.IsSuccess);
+        Assert.False(result.IsPermanent);
         Assert.DoesNotContain(player.Sent, x => x.Path.EndsWith("/clone", StringComparison.Ordinal));
     }
 

@@ -155,8 +155,21 @@ namespace Alloy.Api.Infrastructure.Extensions
             catch (Player.Api.Client.ApiException)
             {
                 // Another launch may have created the same user between the lookup and now, and Player reports a
-                // duplicate as a server error. If the user is there, that's all this needed.
-                await playerApiClient.GetUserAsync(userId, ct);
+                // duplicate as a server error. If the user is there, that's all this needed; if not, the create
+                // error is the one worth reporting.
+                bool exists;
+                try
+                {
+                    await playerApiClient.GetUserAsync(userId, ct);
+                    exists = true;
+                }
+                catch (Player.Api.Client.ApiException)
+                {
+                    exists = false;
+                }
+
+                if (!exists)
+                    throw;
             }
         }
 
