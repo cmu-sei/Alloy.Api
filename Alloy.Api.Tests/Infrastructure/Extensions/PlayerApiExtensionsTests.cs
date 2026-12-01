@@ -93,6 +93,17 @@ public class PlayerApiExtensionsTests
     }
 
     [Fact]
+    public async Task A_service_user_another_launch_just_created_does_not_fail_this_one()
+    {
+        var player = ScriptedPlayer(unknownUserId: _serviceUserId, createUserStatus: HttpStatusCode.Conflict);
+
+        var result = await Create(player, serviceUserIds: [_serviceUserId]);
+
+        Assert.True(result.IsSuccess, $"{result.Summary}: {result.Detail}");
+        Assert.Equal([_serviceUserId], CloneAdminUserIds(player));
+    }
+
+    [Fact]
     public async Task A_template_whose_teams_have_no_admin_team_still_launches()
     {
         var player = ScriptedPlayer(withAdminTeam: false);
@@ -112,7 +123,7 @@ public class PlayerApiExtensionsTests
             NullLogger.Instance,
             Ct);
 
-    private StubHttpMessageHandler ScriptedPlayer(bool withAdminTeam = true, Guid? unknownUserId = null)
+    private StubHttpMessageHandler ScriptedPlayer(bool withAdminTeam = true, Guid? unknownUserId = null, HttpStatusCode createUserStatus = HttpStatusCode.Created)
     {
         var teams = new List<Team>
         {
@@ -130,7 +141,7 @@ public class PlayerApiExtensionsTests
 
         if (unknownUserId is { } unknown)
             player.Answers($"GET api/users/{unknown}", HttpStatusCode.NotFound)
-                  .AnswersJson("POST api/users", JsonSerializer.Serialize(new User { Id = unknown }, Json), HttpStatusCode.Created);
+                  .AnswersJson("POST api/users", JsonSerializer.Serialize(new User { Id = unknown }, Json), createUserStatus);
 
         return player.Answers("GET api/users/*", new User()).RefusesUnmatched();
     }

@@ -142,13 +142,20 @@ namespace Alloy.Api.Infrastructure.Extensions
                 // fall through and create the user
             }
 
-            await playerApiClient.CreateUserAsync(
-                new CreateUserCommand
-                {
-                    Id = userId,
-                    Name = username
-                },
-                ct);
+            try
+            {
+                await playerApiClient.CreateUserAsync(
+                    new CreateUserCommand
+                    {
+                        Id = userId,
+                        Name = username
+                    },
+                    ct);
+            }
+            catch (Player.Api.Client.ApiException ex) when (ex.StatusCode == (int)HttpStatusCode.Conflict)
+            {
+                // another launch created the same user between the lookup and now
+            }
         }
 
         private static async Task<Guid> GetDefaultTeamId(PlayerApiClient playerApiClient, Guid viewId, CancellationToken ct)
