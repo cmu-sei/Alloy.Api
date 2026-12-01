@@ -21,7 +21,7 @@ namespace Alloy.Api.Tests.Infrastructure.Extensions;
 /// <summary>
 /// Cloning a template's View for an event, over the real generated client and a scripted Player: the
 /// participants join the View's participant team, and the configured service accounts, such as Caster's
-/// Terraform provider, join its admin team so they can manage the copy.
+/// Terraform provider, are handed to Player on the clone request so Player puts them on its admin team.
 /// </summary>
 public class PlayerApiExtensionsTests
 {
@@ -29,7 +29,6 @@ public class PlayerApiExtensionsTests
 
     private static readonly Guid AdminRoleId = Guid.NewGuid();
     private static readonly Guid MemberRoleId = Guid.NewGuid();
-    private static readonly Guid AutomationRoleId = Guid.NewGuid();
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -39,143 +38,103 @@ public class PlayerApiExtensionsTests
     private readonly Guid _cloneId = Guid.NewGuid();
     private readonly Guid _adminTeamId = Guid.NewGuid();
     private readonly Guid _memberTeamId = Guid.NewGuid();
-    private readonly Guid _automationTeamId = Guid.NewGuid();
     private readonly Guid _ownerId = Guid.NewGuid();
     private readonly Guid _serviceUserId = Guid.NewGuid();
 
     [Fact]
     public async Task Without_service_users_only_the_participants_join_the_clone()
     {
-        var player = ScriptedPlayer(withAutomationTeam: false);
+        var player = ScriptedPlayer();
 
-        var result = await Create(player, serviceUserIds: [], serviceTeamRoleId: null);
+        var result = await Create(player, serviceUserIds: []);
 
         Assert.True(result.IsSuccess, $"{result.Summary}: {result.Detail}");
+        Assert.Equal([$"api/teams/{_memberTeamId}/users/{_ownerId}"], Joins(player));
+        Assert.Empty(CloneAdminUserIds(player));
+    }
+
+    [Fact]
+    public async Task Service_users_are_handed_to_Player_on_the_clone_request_and_not_joined_by_Alloy()
+    {
+        var player = ScriptedPlayer();
+
+        var result = await Create(player, serviceUserIds: [_serviceUserId, _serviceUserId]);
+
+        Assert.True(result.IsSuccess, $"{result.Summary}: {result.Detail}");
+        Assert.Equal([_serviceUserId], CloneAdminUserIds(player));
         Assert.Equal([$"api/teams/{_memberTeamId}/users/{_ownerId}"], Joins(player));
     }
 
     [Fact]
-    public async Task A_service_user_joins_the_admin_team_of_the_clone()
+    public async Task A_service_user_Player_has_never_seen_is_created_before_the_clone_is_requested()
     {
-        var player = ScriptedPlayer(withAutomationTeam: false);
+        var player = ScriptedPlayer(unknownUserId: _serviceUserId);
 
-        var result = await Create(player, serviceUserIds: [_serviceUserId, _serviceUserId], serviceTeamRoleId: null);
+        var result = await Create(player, serviceUserIds: [_serviceUserId]);
 
         Assert.True(result.IsSuccess, $"{result.Summary}: {result.Detail}");
-        Assert.Equal(
-            [$"api/teams/{_memberTeamId}/users/{_ownerId}", $"api/teams/{_adminTeamId}/users/{_serviceUserId}"],
-            Joins(player));
+        var order = player.Sent.Select(x => $"{x.Method} {x.Path}").ToList();
+        Assert.True(
+            order.IndexOf("POST api/users") < order.IndexOf($"POST api/views/{_templateViewId}/clone"),
+            string.Join(", ", order));
     }
 
     [Fact]
-    public async Task A_configured_team_role_picks_the_team_the_service_user_joins()
+    public async Task A_template_whose_teams_have_no_admin_team_still_launches()
     {
-        var player = ScriptedPlayer(withAutomationTeam: true);
+        var player = ScriptedPlayer(withAdminTeam: false);
 
-        var result = await Create(player, serviceUserIds: [_serviceUserId], serviceTeamRoleId: AutomationRoleId);
+        var result = await Create(player, serviceUserIds: [_serviceUserId]);
 
         Assert.True(result.IsSuccess, $"{result.Summary}: {result.Detail}");
-        Assert.Contains($"api/teams/{_automationTeamId}/users/{_serviceUserId}", Joins(player));
-        Assert.DoesNotContain($"api/teams/{_adminTeamId}/users/{_serviceUserId}", Joins(player));
     }
 
-    [Fact]
-    public async Task A_clone_with_no_team_for_the_service_user_fails_before_anyone_is_added_and_is_deleted()
-    {
-        var player = ScriptedPlayer(withAutomationTeam: false);
-
-        var result = await Create(player, serviceUserIds: [_serviceUserId], serviceTeamRoleId: AutomationRoleId);
-
-        Assert.True(result.IsPermanent);
-        Assert.Empty(Joins(player));
-        Assert.Contains(player.Sent, x => x.Method == HttpMethod.Delete && x.Path == $"api/views/{_cloneId}");
-    }
-
-    [Fact]
-    public void Without_a_team_role_the_service_team_is_the_one_whose_role_grants_all_permissions()
-    {
-        var teams = new[]
-        {
-            new Team { Id = _memberTeamId, RoleId = MemberRoleId },
-            new Team { Id = Guid.NewGuid() },
-            new Team { Id = _adminTeamId, RoleId = AdminRoleId },
-        };
-
-        Assert.Equal(_adminTeamId, PlayerApiExtensions.GetServiceTeamId(teams, Roles(), teamRoleId: null));
-        Assert.Null(PlayerApiExtensions.GetServiceTeamId([.. teams.Take(2)], Roles(), teamRoleId: null));
-    }
-
-    [Fact]
-    public void Without_an_all_permissions_role_a_team_granted_ManageView_and_a_Vm_read_permission_is_the_service_team()
-    {
-        var managerTeamId = Guid.NewGuid();
-        var teams = new[]
-        {
-            new Team { Id = _memberTeamId, RoleId = MemberRoleId, Permissions = [] },
-            new Team { Id = managerTeamId, Permissions = [new TeamPermissionModel { Name = "ManageView" }, new TeamPermissionModel { Name = "ViewViewVms" }] },
-        };
-
-        Assert.Equal(managerTeamId, PlayerApiExtensions.GetServiceTeamId(teams, Roles(), teamRoleId: null));
-    }
-
-    [Fact]
-    public void A_team_granted_ManageView_without_a_Vm_read_permission_is_not_a_service_team()
-    {
-        var teams = new[]
-        {
-            new Team { Id = Guid.NewGuid(), Permissions = [new TeamPermissionModel { Name = "ManageView" }] },
-        };
-
-        Assert.Null(PlayerApiExtensions.GetServiceTeamId(teams, Roles(), teamRoleId: null));
-    }
-
-    [Fact]
-    public async Task A_service_user_already_on_the_service_team_as_the_owner_is_not_added_twice()
-    {
-        var player = ScriptedPlayer(withAutomationTeam: false);
-
-        var result = await Create(player, serviceUserIds: [_ownerId], serviceTeamRoleId: MemberRoleId);
-
-        Assert.True(result.IsSuccess, $"{result.Summary}: {result.Detail}");
-        Assert.Equal([$"api/teams/{_memberTeamId}/users/{_ownerId}"], Joins(player));
-    }
-
-    private Task<ApiCallResult<Guid>> Create(StubHttpMessageHandler player, IReadOnlyCollection<Guid> serviceUserIds, Guid? serviceTeamRoleId) =>
+    private Task<ApiCallResult<Guid>> Create(StubHttpMessageHandler player, IReadOnlyCollection<Guid> serviceUserIds) =>
         PlayerApiExtensions.CreatePlayerViewAsync(
             Client(player),
             new EventEntity { Id = Guid.NewGuid(), UserId = _ownerId, Username = "owner" },
             new EventTemplateEntity { Id = Guid.NewGuid(), Name = "template", ViewId = _templateViewId },
             [],
             serviceUserIds,
-            serviceTeamRoleId,
             NullLogger.Instance,
             Ct);
 
-    private StubHttpMessageHandler ScriptedPlayer(bool withAutomationTeam)
+    private StubHttpMessageHandler ScriptedPlayer(bool withAdminTeam = true, Guid? unknownUserId = null)
     {
         var teams = new List<Team>
         {
-            new() { Id = _adminTeamId, Name = "Admin", RoleId = AdminRoleId, Permissions = [] },
             new() { Id = _memberTeamId, Name = "Blue", RoleId = MemberRoleId, Permissions = [] },
         };
-        if (withAutomationTeam)
-            teams.Add(new Team { Id = _automationTeamId, Name = "Automation", RoleId = AutomationRoleId, Permissions = [] });
+        if (withAdminTeam)
+            teams.Add(new Team { Id = _adminTeamId, Name = "Admin", RoleId = AdminRoleId, Permissions = [] });
 
-        return new StubHttpMessageHandler()
+        var player = new StubHttpMessageHandler()
             .AnswersJson($"POST api/views/{_templateViewId}/*", JsonSerializer.Serialize(new View { Id = _cloneId }, Json), HttpStatusCode.Created)
             .Answers($"GET api/views/{_cloneId}/teams", teams)
             .Answers("GET api/team-roles", Roles())
-            .Answers("GET api/users/*", new User())
             .Answers("POST api/teams/*/users/*", HttpStatusCode.OK)
-            .Answers($"DELETE api/views/{_cloneId}", HttpStatusCode.NoContent)
-            .RefusesUnmatched();
+            .Answers($"DELETE api/views/{_cloneId}", HttpStatusCode.NoContent);
+
+        if (unknownUserId is { } unknown)
+            player.Answers($"GET api/users/{unknown}", HttpStatusCode.NotFound)
+                  .AnswersJson("POST api/users", JsonSerializer.Serialize(new User { Id = unknown }, Json), HttpStatusCode.Created);
+
+        return player.Answers("GET api/users/*", new User()).RefusesUnmatched();
+    }
+
+    private static List<Guid> CloneAdminUserIds(StubHttpMessageHandler player)
+    {
+        var clone = player.Sent.Single(x => x.Method == HttpMethod.Post && x.Path.EndsWith("/clone", StringComparison.Ordinal));
+        using var body = JsonDocument.Parse(clone.Body);
+        return body.RootElement.TryGetProperty("adminUserIds", out var ids) && ids.ValueKind == JsonValueKind.Array
+            ? [.. ids.EnumerateArray().Select(x => x.GetGuid())]
+            : [];
     }
 
     private static List<TeamRole> Roles() =>
     [
         new() { Id = AdminRoleId, Name = "View Admin", AllPermissions = true, Permissions = [] },
         new() { Id = MemberRoleId, Name = "View Member", AllPermissions = false, Permissions = [] },
-        new() { Id = AutomationRoleId, Name = "Automation", AllPermissions = false, Permissions = [] },
     ];
 
     private static List<string> Joins(StubHttpMessageHandler player) =>

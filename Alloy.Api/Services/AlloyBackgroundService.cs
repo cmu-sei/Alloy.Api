@@ -319,7 +319,7 @@ namespace Alloy.Api.Services
                                                     var clientOptions = _clientOptions.CurrentValue;
                                                     // Only Caster's Terraform provider needs these accounts in the View, and Caster is skipped without a Directory.
                                                     var serviceUserIds = eventTemplateEntity.DirectoryId == null ? [] : clientOptions.ClonedViewServiceUserIds;
-                                                    var result = await PlayerApiExtensions.CreatePlayerViewAsync(playerApiClient, eventEntity, eventTemplateEntity, users, serviceUserIds, clientOptions.ClonedViewServiceTeamRoleId, _logger, ct);
+                                                    var result = await PlayerApiExtensions.CreatePlayerViewAsync(playerApiClient, eventEntity, eventTemplateEntity, users, serviceUserIds, _logger, ct);
                                                     if (result.IsSuccess)
                                                     {
                                                         eventEntity.ViewId = result.Value;

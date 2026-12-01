@@ -31,7 +31,7 @@
     <PackageReference Include="Swashbuckle.AspNetCore" Version="10.3.1" />
     <PackageReference Include="Swashbuckle.AspNetCore.Annotations" Version="10.3.1" />
     <PackageReference Include="IdentityServer4.AccessTokenValidation" Version="3.0.1" />
-    <PackageReference Include="Player.Api.Client" Version="3.5.0" />
+    <PackageReference Include="Player.Api.Client" Version="3.5.2-local1" />
     <PackageReference Include="steamfitter.api.client" Version="3.10.0" />
     <PackageReference Include="caster.api.client" Version="1.5.0" />
     <PackageReference Include="AspNetCore.HealthChecks.NpgSql" Version="9.0.0" />

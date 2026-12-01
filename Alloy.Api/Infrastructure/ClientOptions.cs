@@ -21,16 +21,10 @@ namespace Alloy.Api.Infrastructure.Options
         public ApiUrlSettings urls { get; set; }
 
         /// <summary>
-        /// Player users, such as the account Caster's Terraform provider signs in as, added to every View
-        /// Alloy clones so they can manage it without a system-wide Player permission.
+        /// Player users, such as the account Caster's Terraform provider signs in as, put on the admin team of every View
+        /// Alloy clones for a Caster template, so they can manage it without a system-wide Player permission.
         /// </summary>
         public List<Guid> ClonedViewServiceUserIds { get; set; } = [];
-
-        /// <summary>
-        /// The Player team role whose team <see cref="ClonedViewServiceUserIds"/> join in each clone. Unset
-        /// means the View's admin team, the first team whose role grants all permissions.
-        /// </summary>
-        public Guid? ClonedViewServiceTeamRoleId { get; set; }
     }
 
     public class ApiUrlSettings

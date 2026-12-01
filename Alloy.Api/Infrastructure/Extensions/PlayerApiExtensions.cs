@@ -25,34 +25,28 @@ namespace Alloy.Api.Infrastructure.Extensions
             return apiClient;
         }
 
-        public static async Task<ApiCallResult<Guid>> CreatePlayerViewAsync(PlayerApiClient playerApiClient, EventEntity eventEntity, EventTemplateEntity eventTemplateEntity, List<UserEntity> userList, IReadOnlyCollection<Guid> serviceUserIds, Guid? serviceTeamRoleId, ILogger logger, CancellationToken ct)
+        public static async Task<ApiCallResult<Guid>> CreatePlayerViewAsync(PlayerApiClient playerApiClient, EventEntity eventEntity, EventTemplateEntity eventTemplateEntity, List<UserEntity> userList, IReadOnlyCollection<Guid> serviceUserIds, ILogger logger, CancellationToken ct)
         {
             View clonedView = null;
             try
             {
+                // Player puts these accounts on the clone's admin team, so the rule for which team that is,
+                // and for a template with none, lives in Player. They need a Player user record first.
+                var serviceUserIdList = serviceUserIds?.Distinct().ToList() ?? [];
+                foreach (var serviceUserId in serviceUserIdList)
+                    await EnsurePlayerUserAsync(playerApiClient, serviceUserId, serviceUserId.ToString(), ct);
+
                 var body = new CloneViewCommand()
                 {
                     Name = $"{eventTemplateEntity.Name} - {eventEntity.Username}",
                     Description = eventTemplateEntity.Description,
-                    IsTemplate = false
+                    IsTemplate = false,
+                    AdminUserIds = serviceUserIdList
                 };
                 clonedView = await playerApiClient.CloneViewAsync((Guid)eventTemplateEntity.ViewId, body, ct);
 
                 var roles = await playerApiClient.GetTeamRolesAsync(ct);
                 var teams = await playerApiClient.GetViewTeamsAsync(clonedView.Id, ct);
-
-                // Settle the service team before anyone joins, so a View that can't have one fails
-                // before any work is done in it.
-                var serviceUserIdList = serviceUserIds?.Distinct().ToList() ?? [];
-                Guid? serviceTeamId = null;
-                if (serviceUserIdList.Count > 0)
-                {
-                    serviceTeamId = GetServiceTeamId(teams, roles, serviceTeamRoleId);
-                    if (!serviceTeamId.HasValue)
-                        throw new PermanentFailureException(serviceTeamRoleId.HasValue
-                            ? $"Player View {eventTemplateEntity.ViewId} has no team with role {serviceTeamRoleId} for the ClonedViewServiceUserIds to join."
-                            : $"Player View {eventTemplateEntity.ViewId} has no team whose role grants all permissions, or ManageView with ViewViewVms or ControlViewVms, for the ClonedViewServiceUserIds to join.");
-                }
 
                 // add user to default team or first non-admin team
                 var defaultTeamId = GetDefaultTeamId(clonedView, teams, roles);
@@ -68,9 +62,6 @@ namespace Alloy.Api.Infrastructure.Extensions
                         await playerApiClient.AddUserToTeamAsync(defaultTeamId, user.Id, ct);
                     }
                 }
-
-                var participantIds = userList.Select(x => x.Id).Append(eventEntity.UserId).ToHashSet();
-                await AddServiceUsersAsync(playerApiClient, serviceTeamId, serviceUserIdList, defaultTeamId, participantIds, ct);
 
                 return ApiCallResult<Guid>.Ok(clonedView.Id);
             }
@@ -136,57 +127,6 @@ namespace Alloy.Api.Infrastructure.Extensions
                 logger.LogError(ex, "Error adding User {UserId} to a Team in Player View {ViewId}", userId, viewId);
                 return ex.Classify("add the user to the virtual environment");
             }
-        }
-
-        /// <summary>
-        /// A clone copies the template's teams but none of its members, so an account that works in the
-        /// View on Alloy's behalf, such as Caster's Terraform provider creating Vms, has no access to it.
-        /// Putting those accounts on one of the clone's own teams scopes their rights to this View.
-        /// </summary>
-        private static async Task AddServiceUsersAsync(
-            PlayerApiClient playerApiClient,
-            Guid? teamId,
-            IReadOnlyCollection<Guid> userIds,
-            Guid participantTeamId,
-            IReadOnlySet<Guid> participantIds,
-            CancellationToken ct)
-        {
-            if (!teamId.HasValue)
-                return;
-
-            foreach (var userId in userIds)
-            {
-                // Player keeps one membership per user and team, so a participant already on this team
-                // would make a second add fail.
-                if (teamId == participantTeamId && participantIds.Contains(userId))
-                    continue;
-
-                // A service account that has never called Player gets its real name the first time it does.
-                await EnsurePlayerUserAsync(playerApiClient, userId, userId.ToString(), ct);
-                await playerApiClient.AddUserToTeamAsync(teamId.Value, userId, ct);
-            }
-        }
-
-        /// <summary>
-        /// The team with <paramref name="teamRoleId"/>, or else the View's admin team: a team whose role
-        /// grants all permissions, then one granted ManageView together with a Vm read permission. Vm.Api
-        /// creates Vms under ManageView but reads them back only under ViewViewVms or ControlViewVms, so
-        /// ManageView alone would let a launch create Vms it then can't read.
-        /// </summary>
-        internal static Guid? GetServiceTeamId(ICollection<Team> teams, ICollection<TeamRole> roles, Guid? teamRoleId)
-        {
-            if (teamRoleId.HasValue)
-                return teams.FirstOrDefault(t => t.RoleId == teamRoleId)?.Id;
-
-            TeamRole RoleOf(Team team) => roles.FirstOrDefault(r => r.Id == team.RoleId);
-            bool CanManageAndReadVms(Team team)
-            {
-                var names = (team.Permissions ?? []).Concat(RoleOf(team)?.Permissions ?? []).Select(p => p.Name).ToHashSet();
-                return names.Contains("ManageView") && (names.Contains("ViewViewVms") || names.Contains("ControlViewVms"));
-            }
-
-            return (teams.FirstOrDefault(t => RoleOf(t)?.AllPermissions ?? false)
-                ?? teams.FirstOrDefault(CanManageAndReadVms))?.Id;
         }
 
         /// <summary>
