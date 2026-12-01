@@ -80,6 +80,19 @@ public class PlayerApiExtensionsTests
     }
 
     [Fact]
+    public async Task A_service_user_lookup_that_fails_stops_the_launch_before_any_view_is_cloned()
+    {
+        var player = new StubHttpMessageHandler()
+            .Answers($"GET api/users/{_serviceUserId}", HttpStatusCode.InternalServerError)
+            .RefusesUnmatched();
+
+        var result = await Create(player, serviceUserIds: [_serviceUserId]);
+
+        Assert.False(result.IsSuccess);
+        Assert.DoesNotContain(player.Sent, x => x.Method == HttpMethod.Post);
+    }
+
+    [Fact]
     public async Task A_template_whose_teams_have_no_admin_team_still_launches()
     {
         var player = ScriptedPlayer(withAdminTeam: false);
