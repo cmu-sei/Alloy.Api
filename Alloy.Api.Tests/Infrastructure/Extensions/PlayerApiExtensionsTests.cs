@@ -93,14 +93,28 @@ public class PlayerApiExtensionsTests
     }
 
     [Fact]
-    public async Task A_service_user_another_launch_just_created_does_not_fail_this_one()
+    public async Task A_service_user_another_launch_just_created_does_not_fail_this_one_even_though_Player_answers_a_duplicate_with_a_server_error()
     {
-        var player = ScriptedPlayer(unknownUserId: _serviceUserId, createUserStatus: HttpStatusCode.Conflict);
+        var player = ScriptedPlayer(unknownUserId: _serviceUserId, createUserStatus: HttpStatusCode.InternalServerError);
 
         var result = await Create(player, serviceUserIds: [_serviceUserId]);
 
         Assert.True(result.IsSuccess, $"{result.Summary}: {result.Detail}");
         Assert.Equal([_serviceUserId], CloneAdminUserIds(player));
+    }
+
+    [Fact]
+    public async Task A_service_user_that_cannot_be_created_and_is_not_there_fails_the_launch()
+    {
+        var player = new StubHttpMessageHandler()
+            .Answers($"GET api/users/{_serviceUserId}", HttpStatusCode.NotFound)
+            .Answers("POST api/users", HttpStatusCode.InternalServerError)
+            .RefusesUnmatched();
+
+        var result = await Create(player, serviceUserIds: [_serviceUserId]);
+
+        Assert.False(result.IsSuccess);
+        Assert.DoesNotContain(player.Sent, x => x.Path.EndsWith("/clone", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -140,7 +154,7 @@ public class PlayerApiExtensionsTests
             .Answers($"DELETE api/views/{_cloneId}", HttpStatusCode.NoContent);
 
         if (unknownUserId is { } unknown)
-            player.Answers($"GET api/users/{unknown}", HttpStatusCode.NotFound)
+            player.AnswersOnce($"GET api/users/{unknown}", HttpStatusCode.NotFound)
                   .AnswersJson("POST api/users", JsonSerializer.Serialize(new User { Id = unknown }, Json), createUserStatus);
 
         return player.Answers("GET api/users/*", new User()).RefusesUnmatched();

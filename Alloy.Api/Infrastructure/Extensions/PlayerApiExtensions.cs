@@ -152,9 +152,11 @@ namespace Alloy.Api.Infrastructure.Extensions
                     },
                     ct);
             }
-            catch (Player.Api.Client.ApiException ex) when (ex.StatusCode == (int)HttpStatusCode.Conflict)
+            catch (Player.Api.Client.ApiException)
             {
-                // another launch created the same user between the lookup and now
+                // Another launch may have created the same user between the lookup and now, and Player reports a
+                // duplicate as a server error. If the user is there, that's all this needed.
+                await playerApiClient.GetUserAsync(userId, ct);
             }
         }
 
