@@ -25,16 +25,23 @@ namespace Alloy.Api.Infrastructure.Extensions
             return apiClient;
         }
 
-        public static async Task<ApiCallResult<Guid>> CreatePlayerViewAsync(PlayerApiClient playerApiClient, EventEntity eventEntity, EventTemplateEntity eventTemplateEntity, List<UserEntity> userList, ILogger logger, CancellationToken ct)
+        public static async Task<ApiCallResult<Guid>> CreatePlayerViewAsync(PlayerApiClient playerApiClient, EventEntity eventEntity, EventTemplateEntity eventTemplateEntity, List<UserEntity> userList, IReadOnlyCollection<Guid> serviceUserIds, ILogger logger, CancellationToken ct)
         {
             View clonedView = null;
             try
             {
+                // Player puts these accounts on the clone's admin team, so the rule for which team that is,
+                // and for a template with none, lives in Player. They need a Player user record first.
+                var serviceUserIdList = serviceUserIds?.Distinct().ToList() ?? [];
+                foreach (var serviceUserId in serviceUserIdList)
+                    await EnsurePlayerUserAsync(playerApiClient, serviceUserId, serviceUserId.ToString(), ct);
+
                 var body = new CloneViewCommand()
                 {
                     Name = $"{eventTemplateEntity.Name} - {eventEntity.Username}",
                     Description = eventTemplateEntity.Description,
-                    IsTemplate = false
+                    IsTemplate = false,
+                    AdminUserIds = serviceUserIdList
                 };
                 clonedView = await playerApiClient.CloneViewAsync((Guid)eventTemplateEntity.ViewId, body, ct);
 
@@ -135,13 +142,35 @@ namespace Alloy.Api.Infrastructure.Extensions
                 // fall through and create the user
             }
 
-            await playerApiClient.CreateUserAsync(
-                new CreateUserCommand
+            try
+            {
+                await playerApiClient.CreateUserAsync(
+                    new CreateUserCommand
+                    {
+                        Id = userId,
+                        Name = username
+                    },
+                    ct);
+            }
+            catch (Player.Api.Client.ApiException)
+            {
+                // Another launch may have created the same user between the lookup and now, and Player reports a
+                // duplicate as a server error. If the user is there, that's all this needed; if not, the create
+                // error is the one worth reporting.
+                bool exists;
+                try
                 {
-                    Id = userId,
-                    Name = username
-                },
-                ct);
+                    await playerApiClient.GetUserAsync(userId, ct);
+                    exists = true;
+                }
+                catch (Player.Api.Client.ApiException)
+                {
+                    exists = false;
+                }
+
+                if (!exists)
+                    throw;
+            }
         }
 
         private static async Task<Guid> GetDefaultTeamId(PlayerApiClient playerApiClient, Guid viewId, CancellationToken ct)
