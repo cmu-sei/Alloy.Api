@@ -16,7 +16,8 @@ namespace Alloy.Api.Tests.Support;
 /// <summary>
 /// Player, Caster and Steamfitter, answered by a script, and the identity provider the resource-owner
 /// token comes from, answered by itself. For the launch and end worker and the Caster run helpers, which
-/// the real generated clients drive through <see cref="IHttpClientFactory"/>.
+/// the real generated clients drive through <see cref="IHttpClientFactory"/>: a
+/// <see cref="StubHttpClientFactory"/> over this handler.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -31,7 +32,7 @@ namespace Alloy.Api.Tests.Support;
 /// never registered in the run-wide host.
 /// </para>
 /// </remarks>
-public sealed class FakeSiblingApis : HttpMessageHandler, IHttpClientFactory
+public sealed class FakeSiblingApis : HttpMessageHandler
 {
     /// <summary>The authority <see cref="ApiTestHostOptions"/> configures for the resource-owner token.</summary>
     public const string IdentityHost = "identity.test";
@@ -58,12 +59,6 @@ public sealed class FakeSiblingApis : HttpMessageHandler, IHttpClientFactory
     /// </summary>
     public Func<HttpRequestMessage, Task<HttpResponseMessage>> Handle { get; set; } =
         request => throw new InvalidOperationException($"Unexpected request: {request.Method} {request.RequestUri}");
-
-    /// <summary>A client per call over this handler, which outlives it.</summary>
-    public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
-
-    /// <summary>A client with no name, as <c>IHttpClientFactory.CreateClient()</c> asks.</summary>
-    public HttpClient CreateClient() => CreateClient(string.Empty);
 
     /// <summary>A JSON answer, written with web defaults as the sibling APIs write it.</summary>
     public static HttpResponseMessage Json(object value, HttpStatusCode status = HttpStatusCode.OK) => new(status)

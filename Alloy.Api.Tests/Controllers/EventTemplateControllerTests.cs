@@ -186,9 +186,9 @@ public class EventTemplateControllerTests(DatabaseFixture fixture, AlloyAppFacto
     {
         var created = await ReadAsync<EventTemplate>(await RootClient.PostAsJsonAsync("api/eventTemplates", Template("Broadcast"), AlloyJson, Ct));
 
-        var broadcast = Assert.Single(Factory.Hub.ToGroup(created.Id));
+        var broadcast = Assert.Single(Factory.Hub<EngineHub>().ToGroup(created.Id));
         Assert.Equal(EngineHubMethods.EventTemplateCreated, broadcast.Method);
-        Assert.Single(Factory.Hub.ToGroups(created.Id.ToString(), EngineHub.ADMIN_EVENT_TEMPLATE_GROUP));
+        Assert.Single(Factory.Hub<EngineHub>().ToGroups(created.Id.ToString(), EngineHub.ADMIN_EVENT_TEMPLATE_GROUP));
     }
 
     [Fact]
@@ -252,7 +252,7 @@ public class EventTemplateControllerTests(DatabaseFixture fixture, AlloyAppFacto
 
         await RootClient.PutAsJsonAsync($"api/eventTemplates/{template.Id}", Template("Renamed", template.Id), AlloyJson, Ct);
 
-        var broadcast = Assert.Single(Factory.Hub.ToGroup(template.Id));
+        var broadcast = Assert.Single(Factory.Hub<EngineHub>().ToGroup(template.Id));
         Assert.Equal(EngineHubMethods.EventTemplateUpdated, broadcast.Method);
         Assert.Contains("name", Assert.IsType<string[]>(broadcast.Arguments[1]));
     }
@@ -367,7 +367,7 @@ public class EventTemplateControllerTests(DatabaseFixture fixture, AlloyAppFacto
 
         await RootClient.DeleteAsync($"api/eventTemplates/{template.Id}", Ct);
 
-        var broadcast = Assert.Single(Factory.Hub.ToGroup(template.Id));
+        var broadcast = Assert.Single(Factory.Hub<EngineHub>().ToGroup(template.Id));
         Assert.Equal(EngineHubMethods.EventDeleted, broadcast.Method);
         Assert.Equal(template.Id, broadcast.Argument);
     }

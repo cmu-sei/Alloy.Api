@@ -112,7 +112,7 @@ public class UserClaimsServiceTests(DatabaseFixture fixture) : DatabaseTestBase(
         var otherRequest = new InsertTheUserFirst(NewContext, TestData.Roles.Administrator);
         await using var context = AlloyContextFactory.CreateContext(
             builder => builder.UseNpgsql(Session.ConnectionString).AddInterceptors(otherRequest),
-            AlloyContextFactory.CreateServices().Services);
+            AlloyContextFactory.CreateServices());
         using var cache = new MemoryCache(new MemoryCacheOptions());
         var service = new UserClaimsService(context, cache, new ClaimsTransformationOptions());
 

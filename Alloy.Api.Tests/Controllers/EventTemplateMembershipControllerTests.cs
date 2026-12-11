@@ -204,8 +204,8 @@ public class EventTemplateMembershipControllerTests(DatabaseFixture fixture, All
         var created = await ReadAsync<EventTemplateMembership>(await RootClient.PostAsJsonAsync($"api/eventTemplates/{template.Id}/memberships",
             new EventTemplateMembership { EventTemplateId = template.Id, UserId = user.Id, RoleId = TestData.EventTemplateRoles.Member }, AlloyJson, Ct));
 
-        Assert.Equal(EngineHubMethods.EventTemplateMembershipCreated, Assert.Single(Factory.Hub.ToGroup(created.Id)).Method);
-        Assert.Empty(Factory.Hub.ToGroup(template.Id));
+        Assert.Equal(EngineHubMethods.EventTemplateMembershipCreated, Assert.Single(Factory.Hub<EngineHub>().ToGroup(created.Id)).Method);
+        Assert.Empty(Factory.Hub<EngineHub>().ToGroup(template.Id));
     }
 
     /// <summary>A body naming another template than the route is refused with a <c>System.Data.DataException</c>, answered with a 500.</summary>
@@ -366,7 +366,7 @@ public class EventTemplateMembershipControllerTests(DatabaseFixture fixture, All
 
         await using var context = NewContext();
         Assert.False(await context.EventTemplateMemberships.AnyAsync(x => x.Id == membership.Id, Ct));
-        Assert.Equal(EngineHubMethods.EventTemplateMembershipDeleted, Assert.Single(Factory.Hub.ToGroup(membership.Id)).Method);
+        Assert.Equal(EngineHubMethods.EventTemplateMembershipDeleted, Assert.Single(Factory.Hub<EngineHub>().ToGroup(membership.Id)).Method);
     }
 
     [Fact]

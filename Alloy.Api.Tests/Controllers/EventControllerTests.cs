@@ -206,7 +206,7 @@ public class EventControllerTests(DatabaseFixture fixture, AlloyAppFactory facto
 
         await RootClient.PutAsJsonAsync($"api/events/{evt.Id}", new UpdateEventRequest { Name = "Renamed", Description = evt.Description }, AlloyJson, Ct);
 
-        var broadcast = Assert.Single(Factory.Hub.ToGroup(evt.Id));
+        var broadcast = Assert.Single(Factory.Hub<EngineHub>().ToGroup(evt.Id));
         Assert.Equal(EngineHubMethods.EventUpdated, broadcast.Method);
         Assert.Contains("name", Assert.IsType<string[]>(broadcast.Arguments[1]));
     }
@@ -219,7 +219,7 @@ public class EventControllerTests(DatabaseFixture fixture, AlloyAppFactory facto
 
         await RootClient.PutAsJsonAsync($"api/events/{evt.Id}", new UpdateEventRequest { Name = "Renamed", Description = evt.Description }, AlloyJson, Ct);
 
-        var sent = Assert.IsType<Event>(Assert.Single(Factory.Hub.ToGroup(evt.Id)).Arguments[0]);
+        var sent = Assert.IsType<Event>(Assert.Single(Factory.Hub<EngineHub>().ToGroup(evt.Id)).Arguments[0]);
         Assert.Equal((evt.Id, "Renamed", evt.EventTemplateId), (sent.Id, sent.Name, sent.EventTemplateId));
         Assert.Null(sent.EventPermissions);
     }
@@ -271,7 +271,7 @@ public class EventControllerTests(DatabaseFixture fixture, AlloyAppFactory facto
         await using var context = NewContext();
         Assert.False(await context.Events.AnyAsync(x => x.Id == evt.Id, Ct));
         Assert.False(await context.EventMemberships.AnyAsync(x => x.EventId == evt.Id, Ct));
-        var broadcast = Assert.Single(Factory.Hub.ToGroup(evt.Id), x => x.Method == EngineHubMethods.EventDeleted);
+        var broadcast = Assert.Single(Factory.Hub<EngineHub>().ToGroup(evt.Id), x => x.Method == EngineHubMethods.EventDeleted);
         Assert.Equal(evt.Id, broadcast.Argument);
     }
 

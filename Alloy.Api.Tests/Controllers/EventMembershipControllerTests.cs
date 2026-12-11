@@ -210,8 +210,8 @@ public class EventMembershipControllerTests(DatabaseFixture fixture, AlloyAppFac
         var created = await ReadAsync<EventMembership>(await RootClient.PostAsJsonAsync($"api/events/{evt.Id}/memberships",
             new EventMembership { EventId = evt.Id, UserId = user.Id, RoleId = TestData.EventRoles.Member }, AlloyJson, Ct));
 
-        Assert.Equal(EngineHubMethods.EventMembershipCreated, Assert.Single(Factory.Hub.ToGroup(created.Id)).Method);
-        Assert.Empty(Factory.Hub.ToGroup(evt.Id));
+        Assert.Equal(EngineHubMethods.EventMembershipCreated, Assert.Single(Factory.Hub<EngineHub>().ToGroup(created.Id)).Method);
+        Assert.Empty(Factory.Hub<EngineHub>().ToGroup(evt.Id));
     }
 
     /// <summary>The unique index on (event, user, group) does not hold while the group is null, so a user can be added twice.</summary>
@@ -422,7 +422,7 @@ public class EventMembershipControllerTests(DatabaseFixture fixture, AlloyAppFac
 
         await using var context = NewContext();
         Assert.False(await context.EventMemberships.AnyAsync(x => x.Id == membership.Id, Ct));
-        Assert.Equal(EngineHubMethods.EventMembershipDeleted, Assert.Single(Factory.Hub.ToGroup(membership.Id)).Method);
+        Assert.Equal(EngineHubMethods.EventMembershipDeleted, Assert.Single(Factory.Hub<EngineHub>().ToGroup(membership.Id)).Method);
     }
 
     [Fact]

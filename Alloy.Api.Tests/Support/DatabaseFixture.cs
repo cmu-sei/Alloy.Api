@@ -3,9 +3,8 @@
 
 // Alloy's migrations live in Alloy.Api.Migrations.PostgreSQL. Program.Main has no switch that skips
 // InitializeDatabase, so the run-wide factory takes step 1B: the database is static and the host gets a
-// throwaway clone of its own (HostDatabase).
+// throwaway clone of its own (HostSession).
 
-using System;
 using System.Threading.Tasks;
 using Alloy.Api.Data;
 
@@ -34,14 +33,6 @@ public sealed class DatabaseFixture : IAsyncLifetime, ITestDatabaseSessionSource
         CreateServices = AlloyContextFactory.CreateServices
     });
 
-    /// <summary>
-    /// The database Program.Main's InitializeDatabase migrates and seeds. Lazy, and blocking only inside
-    /// ConfigureWebHost, which runs when the first test uses the host, so tests that need no database
-    /// still run without Docker. Never dropped: the container goes at the end of the run.
-    /// </summary>
-    private static readonly Lazy<Task<ITestDatabaseSession<AlloyContext>>> _host =
-        new(() => _database.BeginSessionAsync());
-
     /// <summary>Nothing to do here: the container starts on the first request for a session.</summary>
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
@@ -49,6 +40,11 @@ public sealed class DatabaseFixture : IAsyncLifetime, ITestDatabaseSessionSource
 
     public ValueTask DisposeAsync() => _database.DisposeAsync();
 
-    /// <summary>The host's own database, for the factory's step 1B.</summary>
-    public static ITestDatabaseSession<AlloyContext> HostDatabase() => _host.Value.GetAwaiter().GetResult();
+    /// <summary>
+    /// The database Program.Main's InitializeDatabase migrates and seeds, for the factory's step 1B. Created
+    /// on first call and blocking, inside ConfigureWebHost, which runs when the first test uses the host, so
+    /// tests that need no database still run without Docker. Never dropped: the container goes at the end of
+    /// the run.
+    /// </summary>
+    public static ITestDatabaseSession<AlloyContext> HostSession() => _database.HostSession();
 }

@@ -4,21 +4,14 @@
 // The run-wide factory, database gate step 1B (Program.Main runs InitializeDatabase with no switch), with
 // the shared HubRecorder for the one hub and the shared StubHttpMessageHandler for every outbound call.
 
-using System.Net.Http;
 using Alloy.Api.Data;
 using Alloy.Api.Hubs;
-using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Options;
+using Xunit.Sdk;
 
 namespace Alloy.Api.Tests.Support;
 
@@ -31,16 +24,18 @@ namespace Alloy.Api.Tests.Support;
 /// <para>
 /// One instance serves the whole run, declared in <c>AssemblyFixtures.cs</c>. Everything the application
 /// registers as a singleton is therefore shared by every test, which is what
-/// <see cref="TestConfiguration"/>'s claims-caching entry and <see cref="TestDatabaseScope"/> exist to
-/// deal with. Only three things are not the application's own: token validation
-/// (<see cref="TestAuthHandler"/>), the context registration (<see cref="TestDatabaseScope"/>), and the
-/// collaborators that leave the process.
+/// <see cref="TestConfiguration"/>'s claims-caching entry and the per-test database routing
+/// (<c>AddTestDatabase</c>) exist to deal with. Only three things are not the application's own: token
+/// validation (<see cref="TestAuthHandler"/>), the context registration (<c>AddTestDatabase</c>), and the
+/// collaborators that leave the process. The base factory removes the hosted services, answers every
+/// outbound request from <c>OutboundHttp</c>, builds the host once, and routes the host's log lines to the
+/// output of the test whose request wrote them.
 /// </para>
 /// <para>
 /// No Crucible API's Program matches the CreateHostBuilder convention HostFactoryResolver looks for, so
 /// WebApplicationFactory runs <c>Program.Main</c>, and Main runs <c>InitializeDatabase</c>. Alloy has no
 /// switch that skips it, so the host gets a throwaway clone of the migrated template
-/// (<see cref="DatabaseFixture.HostDatabase"/>); migrating it is a no-op and the empty <c>SeedData</c>
+/// (<see cref="DatabaseFixture.HostSession"/>); migrating it is a no-op and the empty <c>SeedData</c>
 /// adds nothing.
 /// </para>
 /// <para>
@@ -49,92 +44,44 @@ namespace Alloy.Api.Tests.Support;
 /// <c>AlloyBackgroundServiceTests</c>, which drives one of its own.
 /// </para>
 /// </remarks>
-public sealed class AlloyAppFactory : WebApplicationFactory<Program>, ITestHttpHost
+public sealed class AlloyAppFactory : CrucibleApiFactory<Program>
 {
-    public AlloyAppFactory() => TestIdentity.Arrange(OutboundHttp);
-
     /// <summary>
-    /// Answers every request the application makes over HTTP: the identity provider (fixed here), and
-    /// Player, Caster and Steamfitter at the shipped <c>ClientSettings:urls</c>. Arrange a url of your
-    /// own on it, keyed on an id the test minted.
+    /// Answers the identity provider on <c>OutboundHttp</c>. Player, Caster and Steamfitter are at the
+    /// shipped <c>ClientSettings:urls</c>; a test arranges a url of its own there, keyed on an id it minted.
     /// </summary>
-    public StubHttpMessageHandler OutboundHttp { get; } = new();
-
-    /// <summary>What the application broadcast through <c>EngineHub</c>, per group.</summary>
-    public HubRecorder<EngineHub> Hub { get; } = new();
+    public AlloyAppFactory(IMessageSink diagnostics) : base(diagnostics) => TestIdentity.Arrange(OutboundHttp);
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        base.ConfigureWebHost(builder);
+
         // Production, so the developer exception page stays off and JsonExceptionFilter answers as it
         // does in a deployment (a 500's message in Detail, never the stack trace).
         builder.UseEnvironment("Production");
 
         // 1B. Main's InitializeDatabase needs a real database to migrate and seed.
         builder.UseSetting("Database:Provider", "PostgreSQL");
-        builder.UseSetting("ConnectionStrings:PostgreSQL", DatabaseFixture.HostDatabase().ConnectionString);
+        builder.UseSetting("ConnectionStrings:PostgreSQL", DatabaseFixture.HostSession().ConnectionString);
 
         builder.ConfigureAppConfiguration(configuration =>
             configuration.AddInMemoryCollection(TestConfiguration.Values));
 
         builder.ConfigureTestServices(services =>
         {
-            // AlloyBackgroundService and AlloyQueryService start in the background and reach for
-            // databases and services no test owns. AlloyBackgroundServiceTests drives the worker directly.
-            services.RemoveAll<IHostedService>();
-
-            // EngineHub names the Bearer scheme ([Authorize(AuthenticationSchemes = "Bearer")]), so the
-            // test handler is registered under that name as well. Startup's JWT bearer registration claims
-            // the name, and every registration that configures AuthenticationOptions is one
-            // IConfigureOptions, so dropping them drops it (and Startup's default scheme) first.
-            services.RemoveAll<IConfigureOptions<AuthenticationOptions>>();
-            services
-                .AddAuthentication(TestAuthHandler.SchemeName)
-                .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.SchemeName, null)
-                .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(JwtBearerDefaults.AuthenticationScheme, null);
+            // EngineHub names the Bearer scheme ([Authorize(AuthenticationSchemes = "Bearer")]), so
+            // Startup's Bearer scheme gets the test handler as well as the test scheme of its own, which is
+            // the default.
+            services.AddTestAuthentication(options => options.Schemes.Add(JwtBearerDefaults.AuthenticationScheme));
 
             // InitializeDatabase resolves the context from a scope of its own, outside any request, where
-            // the one-argument registration has no X-Test-Session header to route by and throws. Until the
-            // host has started, such a resolution gets the host's own database, over that session's own
-            // services, so the seed's entity events never reach the real handlers or the hub recorder;
-            // afterwards it throws again, so a stray resolution outside a request still fails loudly.
-            TestDatabaseScope.ReplaceRegistration<AlloyContext>(
-                services, () => _started ? null : DatabaseFixture.HostDatabase());
+            // there is no X-Test-Session header to route by. Until the host has started, such a resolution
+            // gets the host's own database, over that session's own services, so the seed's entity events
+            // never reach the real handlers or the hub recorder; afterwards it throws, so a stray
+            // resolution outside a request still fails loudly.
+            services.AddTestDatabase<AlloyContext>(() => HasStarted ? null : DatabaseFixture.HostSession());
 
-            // SignalR registers hub contexts as an open generic, which RemoveAll of a closed type cannot
-            // match; a later closed registration wins on resolution.
-            services.AddSingleton<IHubContext<EngineHub>>(Hub);
-
-            services.RemoveAll<IHttpClientFactory>();
-            services.AddSingleton<IHttpClientFactory>(new StubHttpClientFactory(OutboundHttp));
+            services.AddHubRecorder(Hub<EngineHub>());
         });
-    }
-
-    private readonly System.Threading.Lock _creating = new();
-    private IHost _host;
-
-    /// <summary>Set once the host has started, which is after <c>Program.Main</c>'s <c>InitializeDatabase</c>.</summary>
-    private volatile bool _started;
-
-    /// <summary>Builds the one host, under a lock, and hands it to every caller.</summary>
-    /// <remarks>
-    /// <c>WebApplicationFactory.StartServer</c> takes no lock, so two tests asking for their first client at
-    /// once would each build a host (each running <c>Program.Main</c>), and the run would continue on two
-    /// of them. Every way into the host (<c>CreateClient</c> in any overload, <c>Services</c>,
-    /// <c>Server</c>) goes through <c>StartServer</c> to here, so this lock covers them all.
-    /// <c>base.CreateHost</c> returns once the host has started, and the deferred host starts only after
-    /// <c>Main</c> has run <c>InitializeDatabase</c>.
-    /// </remarks>
-    protected override IHost CreateHost(IHostBuilder builder)
-    {
-        lock (_creating)
-        {
-            if (_host is null)
-            {
-                _host = base.CreateHost(builder);
-                _started = true;
-            }
-
-            return _host;
-        }
     }
 }
