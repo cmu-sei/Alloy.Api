@@ -24,9 +24,9 @@ public static class AuthorizationHarness
     /// caller: the framework service and the handlers keep no state between calls, and production registers the
     /// handlers as singletons too.
     /// </summary>
-    public static IAuthorizationService CreateFrameworkAuthorizationService() => FrameworkAuthorizationService.Value;
+    public static IAuthorizationService FrameworkAuthorizationService => SharedFrameworkAuthorizationService.Value;
 
-    private static readonly Lazy<IAuthorizationService> FrameworkAuthorizationService = new(() =>
+    private static readonly Lazy<IAuthorizationService> SharedFrameworkAuthorizationService = new(() =>
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -45,7 +45,7 @@ public static class AuthorizationHarness
     /// </summary>
     public static IAlloyAuthorizationService CreateAlloyAuthorizationService(ClaimsPrincipal user, AlloyContext db)
     {
-        var framework = CreateFrameworkAuthorizationService();
+        var framework = FrameworkAuthorizationService;
         var accessor = new HttpContextAccessor { HttpContext = new DefaultHttpContext { User = user } };
 
         return new AuthorizationService(framework, new IdentityResolver(accessor, framework), db);

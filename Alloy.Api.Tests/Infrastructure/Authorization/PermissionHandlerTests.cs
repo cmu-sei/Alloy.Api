@@ -138,7 +138,7 @@ public class PermissionHandlerTests
     {
         var user = new ClaimsPrincipalBuilder().WithSystemPermissions(SystemPermission.ManageRoles).Build();
 
-        var result = await AuthorizationHarness.CreateFrameworkAuthorizationService()
+        var result = await AuthorizationHarness.FrameworkAuthorizationService
             .AuthorizeAsync(user, null, [new SystemPermissionRequirement([SystemPermission.ManageRoles])]);
 
         Assert.True(result.Succeeded);
