@@ -26,7 +26,7 @@
     <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <!-- No central package management in this repository, so the versions of test-packages.props are here. -->
+  <!-- No central package management in this repository, so the test packages carry their versions here. -->
   <ItemGroup>
     <PackageReference Include="xunit.v3" Version="4.0.4" />
     <PackageReference Include="coverlet.MTP" Version="10.1.1" />
