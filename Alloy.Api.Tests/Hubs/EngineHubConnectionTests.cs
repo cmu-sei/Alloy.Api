@@ -1,14 +1,12 @@
 // Copyright 2026 Carnegie Mellon University. All Rights Reserved.
 // Released under a MIT (SEI)-style license. See LICENSE.md in the project root for license information.
 
-using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
 using Alloy.Api.Data;
 using Alloy.Api.Hubs;
 using Alloy.Api.Tests.Support;
-using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR.Client;
 
 namespace Alloy.Api.Tests.Hubs;
@@ -22,7 +20,7 @@ namespace Alloy.Api.Tests.Hubs;
 /// <remarks>
 /// The connection goes over WebSockets because its upgrade request carries the test's
 /// <c>X-Test-Session</c> header, so the hub's <c>AlloyContext</c> is the test's database. Under long polling
-/// an invocation runs outside any request and <c>TestDatabaseScope</c> could not pick one.
+/// an invocation runs outside any request, with no session header to pick the database by.
 /// </remarks>
 public class EngineHubConnectionTests(DatabaseFixture fixture, AlloyAppFactory factory) : ApiTestBase(fixture, factory)
 {
@@ -63,29 +61,7 @@ public class EngineHubConnectionTests(DatabaseFixture fixture, AlloyAppFactory f
         await AssertStatus(HttpStatusCode.Unauthorized, response);
     }
 
-    /// <summary>A WebSocket to the TestServer, carrying the headers every ApiTestBase client sends.</summary>
-    private HubConnection Connection(TestActor actor)
-    {
-        var session = Client().DefaultRequestHeaders.GetValues(TestDatabaseScope.HeaderName).Single();
-
-        return new HubConnectionBuilder()
-            .WithUrl($"http://localhost{HubPath}", options =>
-            {
-                options.Transports = HttpTransportType.WebSockets;
-                options.SkipNegotiation = true;
-                options.WebSocketFactory = async (context, ct) =>
-                {
-                    var client = Factory.Server.CreateWebSocketClient();
-                    client.ConfigureRequest = request =>
-                    {
-                        request.Headers[TestAuthHandler.UserHeader] = actor.Id.ToString();
-                        request.Headers[TestAuthHandler.NameHeader] = actor.Name;
-                        request.Headers[TestDatabaseScope.HeaderName] = session;
-                    };
-
-                    return await client.ConnectAsync(context.Uri, ct);
-                };
-            })
-            .Build();
-    }
+    /// <summary>A WebSocket to the TestServer as <paramref name="actor"/>, carrying this test's session.</summary>
+    private HubConnection Connection(TestActor actor) =>
+        HubConnectionFor(HubPath, (TestAuthHandler.UserHeader, actor.Id.ToString()), (TestAuthHandler.NameHeader, actor.Name));
 }

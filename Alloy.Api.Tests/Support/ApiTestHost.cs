@@ -75,7 +75,7 @@ public sealed class ApiTestHost : IDisposable
         services.AddSingleton(options.ResourceOwnerAuthorization);
         services.AddSingleton<IOptionsMonitor<ResourceOptions>>(new FixedOptionsMonitor<ResourceOptions>(options.Resource));
         services.AddSingleton(new ClaimsTransformationOptions());
-        services.AddSingleton<IHttpClientFactory>(options.SiblingApis);
+        services.AddSingleton<IHttpClientFactory>(new StubHttpClientFactory(options.SiblingApis));
 
         services.AddAuthorization();
         services.AddSingleton<IAuthorizationHandler, SystemPermissionHandler>();

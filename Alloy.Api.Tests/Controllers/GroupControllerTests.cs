@@ -376,7 +376,7 @@ public class GroupControllerTests(DatabaseFixture fixture, AlloyAppFactory facto
 
         await using var context = NewContext();
         Assert.Equal(group.Id, (await context.GroupMemberships.SingleAsync(x => x.Id == created.Id, Ct)).GroupId);
-        var broadcast = Assert.Single(Factory.Hub.ToGroup(group.Id));
+        var broadcast = Assert.Single(Factory.Hub<EngineHub>().ToGroup(group.Id));
         Assert.Equal(EngineHubMethods.GroupMembershipCreated, broadcast.Method);
         Assert.Equal(created.Id, Assert.IsType<GroupMembership>(broadcast.Arguments[0]).Id);
     }
@@ -392,7 +392,7 @@ public class GroupControllerTests(DatabaseFixture fixture, AlloyAppFactory facto
         var created = await ReadAsync<GroupMembership>(await RootClient.PostAsJsonAsync($"api/groups/{group.Id}/memberships",
             new GroupMembership { GroupId = group.Id, UserId = user.Id, Role = GroupMembershipRole.Manager }, AlloyJson, Ct));
 
-        var sent = Assert.IsType<GroupMembership>(Assert.Single(Factory.Hub.ToGroup(group.Id)).Arguments[0]);
+        var sent = Assert.IsType<GroupMembership>(Assert.Single(Factory.Hub<EngineHub>().ToGroup(group.Id)).Arguments[0]);
         Assert.Equal((created.Id, group.Id, user.Id, GroupMembershipRole.Manager), (sent.Id, sent.GroupId, sent.UserId, sent.Role));
     }
 
@@ -550,7 +550,7 @@ public class GroupControllerTests(DatabaseFixture fixture, AlloyAppFactory facto
 
         await using var context = NewContext();
         Assert.False(await context.GroupMemberships.AnyAsync(x => x.Id == membership.Id, Ct));
-        var broadcast = Assert.Single(Factory.Hub.ToGroup(group.Id));
+        var broadcast = Assert.Single(Factory.Hub<EngineHub>().ToGroup(group.Id));
         Assert.Equal((EngineHubMethods.GroupMembershipDeleted, (object)membership.Id), (broadcast.Method, broadcast.Argument));
     }
 

@@ -318,7 +318,7 @@ public class CasterApiExtensionsTests
 
     private static CasterApiClient Client(FakeSiblingApis caster)
     {
-        var client = caster.CreateClient();
+        var client = new StubHttpClientFactory(caster).CreateClient(string.Empty);
         client.BaseAddress = new Uri(Caster);
 
         return new CasterApiClient(client);

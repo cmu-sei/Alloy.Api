@@ -49,10 +49,10 @@ public class EventLaunchTests(DatabaseFixture fixture, AlloyAppFactory factory) 
 
         var created = await ReadAsync<Event>(await Launch(Root, template.Id, new CreateEventCommand()));
 
-        var broadcast = Assert.Single(Factory.Hub.ToGroup(created.Id));
+        var broadcast = Assert.Single(Factory.Hub<EngineHub>().ToGroup(created.Id));
         Assert.Equal(EngineHubMethods.EventCreated, broadcast.Method);
         Assert.Equal(created.Id, Assert.IsType<Event>(broadcast.Arguments[0]).Id);
-        Assert.Single(Factory.Hub.ToGroups(created.Id.ToString(), EngineHub.ADMIN_EVENT_GROUP));
+        Assert.Single(Factory.Hub<EngineHub>().ToGroups(created.Id.ToString(), EngineHub.ADMIN_EVENT_GROUP));
     }
 
     [Fact]
